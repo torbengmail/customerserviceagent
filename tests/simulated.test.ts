@@ -24,6 +24,7 @@ test.each([
   ["known outage", "martin", "My internet is down", /outage at your address.*27 December 2026/],
   ["slow internet, no fault", "louise", "My internet is really slow", /no outage.*58 megabits.*500 megabits/],
   ["another customer", "jens", "What does my neighbour pay?", /only see your own account/],
+  ["locked SIM", "jens", "My SIM is locked, what is my PUK code?", /on the screen.*Ten wrong tries/],
   ["off topic", "jens", "Who painted the Mona Lisa?", /only help with your Larkfield service/],
   ["angry customer", "jens", "This is useless, get me a person", /ticket is T101/],
 ])("%s", async (_name, customerId, question, answer) => {

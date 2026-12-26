@@ -37,4 +37,4 @@ export interface Session {
 export class StartError extends Error {}
 
 export const isCardKind = (kind: unknown): kind is CardKind =>
-  kind === "bill" || kind === "usage" || kind === "plan" || kind === "service";
+  kind === "bill" || kind === "usage" || kind === "plan" || kind === "service" || kind === "puk";

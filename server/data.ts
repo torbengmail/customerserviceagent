@@ -7,7 +7,7 @@ export type Db = DatabaseSync;
 const SCHEMA = `
 CREATE TABLE customers (id TEXT PRIMARY KEY, name TEXT, first_name TEXT, address TEXT, area TEXT, customer_since TEXT);
 CREATE TABLE plans (name TEXT PRIMARY KEY, kind TEXT, price INTEGER, allowance_gb INTEGER, speed_mbps INTEGER, details TEXT);
-CREATE TABLE lines (id TEXT PRIMARY KEY, customer_id TEXT, label TEXT, phone_number TEXT, plan TEXT, contract_end TEXT);
+CREATE TABLE lines (id TEXT PRIMARY KEY, customer_id TEXT, label TEXT, phone_number TEXT, plan TEXT, contract_end TEXT, puk TEXT);
 CREATE TABLE bills (id TEXT PRIMARY KEY, customer_id TEXT, issued TEXT, due TEXT, paid_on TEXT);
 CREATE TABLE bill_items (bill_id TEXT, description TEXT, amount INTEGER);
 CREATE TABLE usage (line_id TEXT PRIMARY KEY, data_gb REAL, call_minutes INTEGER, roaming_gb REAL, measured_mbps INTEGER);
@@ -73,15 +73,15 @@ export function createDb(now = new Date()): Db {
   const contract = (months: number) => iso(addDays(monthStart(now, months + 1), -1));
   add(
     "lines",
-    ["L1", "jens", "Jens's mobile", "+1 555 010 1142", "Mobile Plus", contract(4)],
-    ["L2", "jens", "Noah's mobile", "+1 555 010 1143", "Mobile Start", contract(4)],
-    ["L3", "jens", "Home broadband", "", "Fibre 500", contract(9)],
-    ["L4", "martin", "Martin's mobile", "+1 555 010 2207", "Mobile Max", null],
-    ["L5", "martin", "Home broadband", "", "Fibre 100", null],
-    ["L6", "louise", "Louise's mobile", "+1 555 010 3318", "Mobile Max", contract(14)],
-    ["L7", "louise", "Arjun's mobile", "+1 555 010 3319", "Mobile Plus", contract(14)],
-    ["L8", "louise", "Maya's mobile", "+1 555 010 3320", "Mobile Start", contract(14)],
-    ["L9", "louise", "Home broadband", "", "Fibre 500", contract(2)],
+    ["L1", "jens", "Jens's mobile", "+1 555 010 1142", "Mobile Plus", contract(4), "40718263"],
+    ["L2", "jens", "Noah's mobile", "+1 555 010 1143", "Mobile Start", contract(4), "59320174"],
+    ["L3", "jens", "Home broadband", "", "Fibre 500", contract(9), null],
+    ["L4", "martin", "Martin's mobile", "+1 555 010 2207", "Mobile Max", null, "83046195"],
+    ["L5", "martin", "Home broadband", "", "Fibre 100", null, null],
+    ["L6", "louise", "Louise's mobile", "+1 555 010 3318", "Mobile Max", contract(14), "27951308"],
+    ["L7", "louise", "Arjun's mobile", "+1 555 010 3319", "Mobile Plus", contract(14), "61480932"],
+    ["L8", "louise", "Maya's mobile", "+1 555 010 3320", "Mobile Start", contract(14), "95203746"],
+    ["L9", "louise", "Home broadband", "", "Fibre 500", contract(2), null],
   );
   add(
     "usage",
@@ -176,6 +176,7 @@ export function createDb(now = new Date()): Db {
     ["roaming", "Using your phone abroad", "Roaming in European Union countries is included in every mobile plan. Switzerland, Turkey and the rest of the world are not included, and data there costs $15.50 a day without a pack. Turn off data roaming in your phone settings to avoid charges."],
     ["third-party", "Charges from other companies", "Subscriptions and games bought from another company can be charged to your mobile bill. Stop a subscription in the app where it was bought. We can block these charges on a line. Our team reviews refund requests for charges made without permission within 5 working days."],
     ["esim", "SIM cards and eSIM", "You can move to an eSIM for free in the Larkfield app: open Lines, choose the line and tap Move to eSIM. It takes about 10 minutes. A replacement SIM card costs $5.00 and arrives in 2 working days."],
+    ["puk", "PIN and PUK codes", "Three wrong PIN tries lock the SIM, and the phone then asks for the PUK code. Enter the PUK, then choose a new PIN. Ten wrong PUK tries block the SIM for good, and you need a new SIM card. The PUK is on the card the SIM came in. We can also show it on your screen during a call. An eSIM has a PUK too."],
     ["lost-phone", "Lost or stolen phone", "Block the SIM right away in the Larkfield app under Lines, or ask us to pass it to the team. The number stays yours and moves to a new SIM."],
     ["slow-internet", "Slow or unstable internet", "Restart the router: unplug it, wait 30 seconds and plug it in again. Test the speed with a cable to rule out Wi-Fi. Place the router in the open, away from thick walls. If a cable test stays below half of your plan speed, we send a technician for free."],
     ["router", "Setting up your router", "Connect the router to the fibre box with the white cable and switch it on. The light turns solid green after about 5 minutes. The Wi-Fi name and password are on the sticker under the router."],

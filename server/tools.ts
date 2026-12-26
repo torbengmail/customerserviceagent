@@ -265,6 +265,17 @@ export function pageData(context: ToolContext) {
   };
 }
 
+/**
+ * PUK codes, for the page only. No tool returns them: calls are recorded, so
+ * the agent must never know or say one. Before real customers use this, ask
+ * for a secure identification first.
+ */
+export function pukCodes({ db, customerId }: ToolContext) {
+  return db
+    .prepare("SELECT id, label AS name, phone_number AS phoneNumber, puk FROM lines WHERE customer_id = ? AND puk IS NOT NULL ORDER BY id")
+    .all(customerId);
+}
+
 /** The notes the agent gets when the call starts. Nuance allows 2,000 characters. */
 export function openingNotes(context: ToolContext): string {
   const account = getAccount(context);

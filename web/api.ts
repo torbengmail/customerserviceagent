@@ -23,7 +23,7 @@ export async function api<T>(path: string, body?: object): Promise<T> {
   return answer;
 }
 
-export type CardKind = "bill" | "usage" | "plan" | "service";
+export type CardKind = "bill" | "usage" | "plan" | "service" | "puk";
 export interface PageData {
   mode: "live" | "simulated";
   /** A hosted copy, where testers share the accounts and tickets. */

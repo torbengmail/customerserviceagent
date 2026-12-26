@@ -29,6 +29,11 @@ export function createScript(runTool: RunTool) {
     if (said(/neighbou?r|someone else|another customer|other customer|friend's account/)) {
       return "I can only see your own account, so I can't help with someone else's. Is there anything about yours I can check?";
     }
+    if (said(/\bpuk\b|\bpin\b|(sim|phone).*(lock|block)/)) {
+      const shown = await look("show_card", { kind: "puk" });
+      if (shown.error) return failed;
+      return "Your PUK code is on the screen. Enter it and choose a new PIN. Ten wrong tries block the SIM for good. Please don't read the code aloud, because the call is recorded.";
+    }
     if (said(/\b(person|human|colleague|complain|manager|refund|someone real)\b/)) {
       const done = await look("hand_over", {
         reason: said(/refund/) ? "Refund request" : "Customer asked for a person",

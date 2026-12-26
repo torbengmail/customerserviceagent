@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { SYSTEM_PROMPT, TOOL_INSTRUCTIONS, TOOLS } from "../server/agent.ts";
 import { createDb } from "../server/data.ts";
 import { withoutPhoneNumbers } from "../server/phone.ts";
-import { fullMonthsUntil, openingNotes, runTool } from "../server/tools.ts";
+import { fullMonthsUntil, openingNotes, pukCodes, runTool } from "../server/tools.ts";
 
 const now = new Date("2026-12-26T12:00:00Z");
 const setup = (customerId: string, date = now) => {
@@ -30,8 +30,12 @@ test("nothing the agent receives holds a phone number or was mangled by the filt
         ...["get_account", "get_usage", "check_service"].map((name) => JSON.stringify(run(name))),
         JSON.stringify(run("get_bills", { months: 6 })),
         JSON.stringify(run("search_help", { query: "plans roaming bill" })),
+        JSON.stringify(run("search_help", { query: "puk code" })),
       ].join("\n");
       expect(seen).not.toMatch(/555|number removed|undefined|NaN|"error"/);
+      const codes = pukCodes(context) as { puk: string }[];
+      expect(codes.length).toBeGreaterThan(0);
+      for (const { puk } of codes) expect(seen).not.toContain(puk);
       expect(openingNotes(context).length).toBeLessThan(2000);
     }
   }

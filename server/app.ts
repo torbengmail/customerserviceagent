@@ -6,7 +6,7 @@ import type { Db } from "./data.ts";
 import { createGate } from "./gate.ts";
 import { createIdentity } from "./identity.ts";
 import { NuanceError, type Nuance, type Turn } from "./nuance.ts";
-import { openingNotes, pageData, runTool, type ToolContext } from "./tools.ts";
+import { openingNotes, pageData, pukCodes, runTool, type ToolContext } from "./tools.ts";
 
 export interface AppOptions {
   db: Db;
@@ -120,6 +120,11 @@ export function createApp(options: AppOptions) {
       const customerId = identity.customerOf(request);
       if (!customerId) throw new HttpError(401, "Choose a customer first");
       return { mode: nuance ? "live" : "simulated", shared: Boolean(gate), maxCallSeconds, ...pageData({ db, customerId, callId: "", now: now() }) };
+    }
+    if (route === "GET /api/puk") {
+      const customerId = identity.customerOf(request);
+      if (!customerId) throw new HttpError(401, "Choose a customer first");
+      return pukCodes({ db, customerId, callId: "", now: now() });
     }
     if (route === "POST /api/calls") {
       const customerId = identity.customerOf(request);

@@ -42,7 +42,7 @@ The whole site is behind the password, tickets included. A call stops after `MAX
 
 | Customer | Try |
 | --- | --- |
-| Jens Jensen | Why is my bill higher? How much data does Noah have left? Add a roaming pack. When does my contract end? |
+| Jens Jensen | Why is my bill higher? How much data does Noah have left? Add a roaming pack. When does my contract end? My SIM is locked, what is my PUK? |
 | Martin Martinsen | My internet is down. Which mobile plan would be cheaper? |
 | Louise Louisesen | What is this GameVault charge? My internet is slow. When is the technician coming? |
 
@@ -71,6 +71,7 @@ Nuance sends the agent's tool calls to the page, and the page passes them to our
 
 ## Limits of this version
 
+- PUK codes appear on the page, never in what the agent gets, because calls are recorded. Real customers must be securely identified before they see one.
 - Customer selection has no security. Without `SITE_PASSWORD`, the server only listens on your own computer.
 - Data lives in memory. Added packs and tickets are gone after a restart.
 - A handover creates a ticket. Nobody joins the call.

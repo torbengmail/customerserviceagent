@@ -1,6 +1,34 @@
-import type { CardKind, PageData } from "./api.ts";
+import { useEffect, useState } from "react";
+import { api, type CardKind, type PageData } from "./api.ts";
+
+function PukCard() {
+  const [lines, setLines] = useState<{ id: string; name: string; phoneNumber: string; puk: string }[]>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    api<typeof lines>("/puk").then(setLines, () => setFailed(true));
+  }, []);
+  return (
+    <section className="card">
+      <h2>PUK codes</h2>
+      <p className="alert">Don't read the code aloud: the call is recorded. Ten wrong tries block the SIM for good.</p>
+      {failed && <p>The codes couldn't be loaded.</p>}
+      <dl>
+        {lines.map((line) => (
+          <div key={line.id}>
+            <dt>
+              {line.name}
+              <small>{line.phoneNumber}</small>
+            </dt>
+            <dd>{line.puk}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
 
 export function Card({ kind, data }: { kind: CardKind; data: PageData }) {
+  if (kind === "puk") return <PukCard />;
   if (kind === "bill") {
     const bill = data.bills.bills[0]!;
     return (

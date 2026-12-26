@@ -113,6 +113,9 @@ function Call({ data, refresh }: { data: PageData; refresh: () => Promise<void> 
             if (!isCardKind(args.kind)) return { output: { error: { message: "There is no such card" } }, reply: true };
             await refresh();
             setCard(args.kind);
+            if (args.kind === "puk") {
+              return { output: { shown: "The PUK codes are on the customer's screen, one for each mobile line. You cannot see them." }, reply: true };
+            }
             return { output: { shown: args.kind }, reply: false };
           }
           return { output: await api<Record<string, unknown>>(`/calls/${callId}/tools`, { name, arguments: args }), reply: true };
@@ -163,6 +166,7 @@ function Call({ data, refresh }: { data: PageData; refresh: () => Promise<void> 
             session.current = null;
             setNotice(message);
             setPhase("ended");
+            setCard((shown) => (shown === "puk" ? null : shown));
             const turns = transcript.current.map(({ role, content }) => ({ role, content }));
             api(`/calls/${callId}/end`, { transcript: turns }).catch(console.error);
           },

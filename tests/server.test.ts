@@ -140,3 +140,12 @@ test("ends a call that outlives its limit", async () => {
   await user(`/calls/${callId}/started`, { conversationId: CONVERSATION });
   await vi.waitFor(() => expect(end).toHaveBeenCalledWith(CONVERSATION));
 });
+
+test("shows PUK codes only for the customer's own lines", async () => {
+  const browser = await serve();
+  const [jens, nobody] = [browser(), browser()];
+  expect((await nobody("/puk")).status).toBe(401);
+  await jens("/identify", { customerId: "jens" });
+  expect((await jens("/puk")).body.map((line: any) => line.name)).toEqual(["Jens's mobile", "Noah's mobile"]);
+  expect(JSON.stringify((await jens("/me")).body)).not.toContain("puk");
+});
