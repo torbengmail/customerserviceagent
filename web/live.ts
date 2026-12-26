@@ -14,6 +14,11 @@ import { StartError, type Session, type SessionSetup } from "./session.ts";
 
 /** Nuance's advice: start again if the persona hasn't begun this long after connecting. */
 const START_TIMEOUT_MS = 30_000;
+// Calls are billed by the second, so a silent or aimless one shouldn't run on.
+const SILENCE_MS = 60_000;
+const SILENCE_AFTER_CHECK_MS = 30_000;
+/** Real questions need a lookup, so this many turns without one is worth a check. */
+const TURNS_WITHOUT_LOOKUP = 5;
 
 export function startProblem(error: unknown): string {
   if (error instanceof MediaAccessError) {
@@ -50,6 +55,9 @@ export function createLiveSession({ callId, notes, events, runTool, maxCallSecon
   let over = false;
   let connectedTimer: ReturnType<typeof setTimeout> | undefined;
   let heard = "";
+  let silenceTimer: ReturnType<typeof setTimeout> | undefined;
+  let checkingSilence = false;
+  let turnsWithoutLookup = 0;
   let turn = 0;
 
   const conversation = createNuanceConversation({
@@ -63,7 +71,41 @@ export function createLiveSession({ callId, notes, events, runTool, maxCallSecon
     if (over) return;
     over = true;
     clearTimeout(connectedTimer);
+    clearTimeout(silenceTimer);
     events.onEnded(message);
+  }
+
+  /** Restarts the silence clock. The agent's own "are you still there?" doesn't reset the check. */
+  function active(byCustomer: boolean) {
+    if (over || !greeted) return;
+    if (byCustomer) checkingSilence = false;
+    clearTimeout(silenceTimer);
+    silenceTimer = setTimeout(
+      () => {
+        if (checkingSilence) {
+          end("We ended the call because it went quiet.");
+          void conversation.disconnect();
+          return;
+        }
+        checkingSilence = true;
+        conversation
+          .sendInterfaceEvent({ type: "response.create", response: { instructions: "Ask in a few words if the customer is still there." } })
+          .catch(console.warn);
+        active(false);
+      },
+      checkingSilence ? SILENCE_AFTER_CHECK_MS : SILENCE_MS,
+    );
+  }
+
+  function countTurn() {
+    if (++turnsWithoutLookup < TURNS_WITHOUT_LOOKUP) return;
+    turnsWithoutLookup = 0;
+    conversation
+      .append(
+        "thinking",
+        "The last few turns needed no lookup. If the customer is off topic, say you can only help with their Larkfield service, say goodbye and end the call. If they are on topic, carry on.",
+      )
+      .catch(console.warn);
   }
 
   // Nothing may be sent before session.started, and the persona never speaks
@@ -73,6 +115,7 @@ export function createLiveSession({ callId, notes, events, runTool, maxCallSecon
     greeted = true;
     clearTimeout(connectedTimer);
     events.onLive();
+    active(false);
     await conversation.append("thinking", notes);
     await conversation.sendInterfaceEvent({
       type: "response.create",
@@ -127,16 +170,21 @@ export function createLiveSession({ callId, notes, events, runTool, maxCallSecon
         break;
       case "session.input_transcript.delta":
         heard += String(event.delta ?? "");
+        active(true);
         break;
       case "session.input_transcript.done": {
         // The docs don't name the field with the full text, so fall back to the pieces.
         const full = [event.transcript, event.text, heard].find((value) => typeof value === "string" && value.trim());
         heard = "";
         if (full) events.onCustomer(String(event.replaces_event_id ?? event.event_id ?? `turn-${++turn}`), String(full).trim());
+        active(true);
+        // A correction of an earlier turn isn't a new one.
+        if (full && !event.replaces_event_id) countTurn();
         break;
       }
       case "session.output_transcript.delta":
         events.onAgent(String(event.delta ?? ""));
+        active(false);
         break;
       case "session.output_audio.done":
         events.onAgentDone();
@@ -148,6 +196,8 @@ export function createLiveSession({ callId, notes, events, runTool, maxCallSecon
   });
 
   conversation.onToolCall(async (call) => {
+    turnsWithoutLookup = 0;
+    active(false);
     const { output, reply } = await runTool(call.name, call.arguments ?? {});
     // The call may have ended while the tool ran.
     await conversation.sendToolResult(call.callId, output, { reply }).catch(console.warn);
@@ -166,6 +216,8 @@ export function createLiveSession({ callId, notes, events, runTool, maxCallSecon
       }
     },
     async type(text) {
+      active(true);
+      countTurn();
       await conversation.sendInterfaceEvent({
         type: "response.item.create",
         item: { type: "message", role: "user", content: text },

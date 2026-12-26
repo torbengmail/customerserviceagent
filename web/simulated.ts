@@ -86,7 +86,7 @@ export function createScript(runTool: RunTool) {
     const help = await look("search_help", { query: text });
     if (help.error) return failed;
     const [article] = help.results;
-    return article ? article.text : "I don't have the answer to that. Would you like me to pass you to a colleague?";
+    return article ? article.text : "I can only help with your Larkfield service. Is there anything about your account I can check?";
   };
 }
 

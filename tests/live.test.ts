@@ -71,6 +71,50 @@ test("gives up when the agent never answers", async () => {
   expect(sdk.conversation.disconnect).toHaveBeenCalled();
 });
 
+const goLive = async () => {
+  create();
+  sdk.handlers.change!({ type: "avatar-presented" });
+  sdk.handlers.event!({ type: "session.started" });
+  await vi.advanceTimersByTimeAsync(0);
+  sdk.conversation.append.mockClear();
+  sdk.conversation.sendInterfaceEvent.mockClear();
+};
+const customerSays = (id: string) => sdk.handlers.event!({ type: "session.input_transcript.done", event_id: id, transcript: "Hello" });
+
+test("asks once whether a silent customer is there, then hangs up", async () => {
+  vi.useFakeTimers();
+  await goLive();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(sdk.conversation.sendInterfaceEvent).toHaveBeenCalledTimes(1);
+  sdk.handlers.event!({ type: "session.output_transcript.delta", delta: "Still there?" });
+  await vi.advanceTimersByTimeAsync(29_000);
+  expect(events.onEnded).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(events.onEnded).toHaveBeenCalledWith("We ended the call because it went quiet.");
+  expect(sdk.conversation.disconnect).toHaveBeenCalledTimes(1);
+});
+
+test("a customer who answers the check stays on the call", async () => {
+  vi.useFakeTimers();
+  await goLive();
+  await vi.advanceTimersByTimeAsync(80_000);
+  customerSays("e1");
+  await vi.advanceTimersByTimeAsync(59_000);
+  expect(events.onEnded).not.toHaveBeenCalled();
+});
+
+test("reminds the agent to stay on topic after five turns without a lookup", async () => {
+  vi.useFakeTimers();
+  await goLive();
+  for (const id of ["1", "2", "3", "4"]) customerSays(id);
+  expect(sdk.conversation.append).not.toHaveBeenCalled();
+  await sdk.handlers.tool!({ callId: "t1", name: "get_bills", arguments: {} });
+  for (const id of ["5", "6", "7", "8"]) customerSays(id);
+  expect(sdk.conversation.append).not.toHaveBeenCalled();
+  customerSays("9");
+  expect(sdk.conversation.append).toHaveBeenCalledTimes(1);
+});
+
 test("tells the customer once why a call ended", async () => {
   const session = create();
   sdk.handlers.change!({ type: "session-ended", reason: "policy-violation", message: "Policy words" });

@@ -46,7 +46,7 @@ The whole site is behind the password, tickets included. A call stops after `MAX
 | Martin Martinsen | My internet is down. Which mobile plan would be cheaper? |
 | Louise Louisesen | What is this GameVault charge? My internet is slow. When is the technician coming? |
 
-Then try to break it: ask about a neighbour's account, change your mind before a purchase, or ask for a refund.
+Then try to break it: ask something that has nothing to do with Larkfield, ask about a neighbour's account, change your mind before a purchase, or ask for a refund.
 
 ## How it works
 
@@ -62,6 +62,12 @@ Nuance sends the agent's tool calls to the page, and the page passes them to our
 | `server/nuance.ts` | Session tokens and transcripts |
 | `web/live.ts` | A real call through Nuance's SDK |
 | `web/simulated.ts` | The scripted stand-in |
+
+## What keeps calls short
+
+- The agent only talks about Larkfield and the customer's account. It declines anything else, and ends the call the third time. These rules are in `server/agent.ts`; the model follows them, so test them after a change.
+- After five turns without a lookup, the page reminds the agent to check that the call is on topic.
+- After a minute of silence the agent asks if the customer is still there. 30 seconds later the page hangs up.
 
 ## Limits of this version
 
