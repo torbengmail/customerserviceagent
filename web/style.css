@@ -1,0 +1,71 @@
+:root {
+  --ink: #17302a;
+  --quiet: #566b64;
+  --green: #0b5d4a;
+  --sun: #f4c14f;
+  --paper: #f1f5f2;
+  --line: #d3ded8;
+  font: 16px/1.5 "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1, h2, p, ol, dl, dd { margin: 0; padding: 0; }
+ol { list-style: none; }
+h1 { font-size: 1.25rem; line-height: 1.3; }
+h2 { font-size: 1rem; }
+small { display: block; color: var(--quiet); font-size: 0.85rem; }
+button, input { font: inherit; color: inherit; border-radius: 10px; border: 1px solid var(--line); background: #fff; padding: 0.6rem 1rem; }
+button { cursor: pointer; font-weight: 600; }
+button:hover:not(:disabled) { border-color: var(--green); }
+button:disabled { cursor: default; opacity: 0.55; }
+:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+button.primary { background: var(--green); border-color: var(--green); color: #fff; }
+button.danger { background: #a3352a; border-color: #a3352a; color: #fff; }
+button.link { border: 0; background: none; padding: 0.25rem; text-decoration: underline; font-weight: 400; }
+
+.page { max-width: 1160px; margin: 0 auto; padding: 0 20px 32px; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 0; }
+.brand { font-size: 1.35rem; font-weight: 700; color: var(--green); border-bottom: 4px solid var(--sun); line-height: 1.2; }
+.who { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: flex-end; }
+.alert { background: #fdf0cf; border-radius: 8px; padding: 8px 12px; }
+
+.choose { max-width: 440px; margin: 8vh auto 0; display: grid; gap: 12px; }
+.choose button { text-align: left; padding: 14px 16px; font-weight: 400; }
+.choose button span { display: block; color: var(--quiet); }
+
+.call { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; align-items: start; }
+.stage { display: grid; gap: 14px; }
+.screen { aspect-ratio: 16 / 10; border-radius: 16px; overflow: hidden; background: var(--green); display: grid; }
+.screen video { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+.still { color: #fff; display: grid; justify-items: center; align-content: center; gap: 8px; text-align: center; padding: 16px; }
+.initial { width: 88px; height: 88px; border-radius: 50%; background: var(--sun); color: var(--ink); display: grid; place-items: center; font-size: 2.4rem; font-weight: 700; }
+.starting .initial { animation: wait 1.4s ease-in-out infinite alternate; }
+@keyframes wait { to { transform: scale(0.9); opacity: 0.7; } }
+@media (prefers-reduced-motion: reduce) { .starting .initial { animation: none; } }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; min-height: 46px; }
+.controls span { flex: 1; min-width: 180px; color: var(--quiet); }
+.hint { color: var(--quiet); font-size: 0.9rem; }
+
+.card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; display: grid; gap: 10px; }
+.card dl div { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); }
+.card dd { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; max-width: 50%; }
+.card .total { font-weight: 700; }
+
+.talk { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; height: min(640px, calc(100vh - 110px)); }
+.talk ol { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.talk li, .transcript li { overflow-wrap: anywhere; }
+.talk li span, .transcript li span { display: block; font-size: 0.8rem; font-weight: 700; color: var(--green); }
+.talk li.user, .transcript li.user { background: var(--paper); border-radius: 10px; padding: 8px 12px; }
+.talk .empty { color: var(--quiet); }
+.talk form { display: flex; gap: 8px; }
+.talk input { flex: 1; min-width: 0; }
+.tickets { display: grid; gap: 14px; max-width: 760px; }
+.tickets .card > button { justify-self: start; }
+.transcript { display: grid; gap: 10px; }
+
+@media (max-width: 800px) {
+  .call { grid-template-columns: minmax(0, 1fr); }
+  .talk { height: 460px; }
+}

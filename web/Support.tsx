@@ -1,0 +1,257 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { api, type CardKind, type PageData } from "./api.ts";
+import { Card } from "./Cards.tsx";
+import { createLiveSession } from "./live.ts";
+import { isCardKind, StartError, type Session, type ToolAnswer } from "./session.ts";
+import { createSimulatedSession } from "./simulated.ts";
+
+interface Choice {
+  id: string;
+  name: string;
+  address: string;
+}
+interface Line {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+}
+type Phase = "idle" | "starting" | "live" | "ended";
+
+export function Support() {
+  const [choices, setChoices] = useState<Choice[]>([]);
+  const [data, setData] = useState<PageData | null>(null);
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    api<Choice[]>("/customers").then(setChoices, () => setProblem("The server isn't answering. Is it running?"));
+  }, []);
+
+  async function choose(customerId: string) {
+    try {
+      await api("/identify", { customerId });
+      setData(await api<PageData>("/me"));
+    } catch {
+      setProblem("That didn't work. Try again.");
+    }
+  }
+
+  return (
+    <div className="page">
+      <header>
+        <span className="brand">Larkfield</span>
+        {data && (
+          <span className="who">
+            {data.account.name}
+            <button className="link" onClick={() => location.reload()}>
+              Switch customer
+            </button>
+          </span>
+        )}
+      </header>
+      {data ? (
+        <Call data={data} refresh={async () => setData(await api<PageData>("/me"))} />
+      ) : (
+        <main className="choose">
+          <h1>Who is calling?</h1>
+          <p>Pick a made-up customer. A secure sign-in takes the place of this step later.</p>
+          {choices.map((choice) => (
+            <button key={choice.id} onClick={() => choose(choice.id)}>
+              <strong>{choice.name}</strong>
+              <span>{choice.address}</span>
+            </button>
+          ))}
+          {problem && <p className="alert">{problem}</p>}
+        </main>
+      )}
+    </div>
+  );
+}
+
+function Call({ data, refresh }: { data: PageData; refresh: () => Promise<void> }) {
+  const live = data.mode === "live";
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [lines, setLines] = useState<Line[]>([]);
+  const [card, setCard] = useState<CardKind | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [draft, setDraft] = useState("");
+  const video = useRef<HTMLVideoElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  const session = useRef<Session | null>(null);
+  const transcript = useRef<Line[]>([]);
+  const captions = useRef<HTMLOListElement>(null);
+
+  useEffect(() => {
+    captions.current?.scrollTo({ top: captions.current.scrollHeight });
+  }, [lines]);
+  useEffect(() => {
+    const leave = () => void session.current?.hangUp();
+    addEventListener("pagehide", leave);
+    return () => removeEventListener("pagehide", leave);
+  }, []);
+
+  function update(change: (current: Line[]) => Line[]) {
+    transcript.current = change(transcript.current);
+    setLines(transcript.current);
+  }
+
+  async function start() {
+    setPhase("starting");
+    setNotice(null);
+    setMuted(false);
+    setCard(null);
+    update(() => []);
+    let replying = false;
+    let count = 0;
+    try {
+      const { callId, notes } = await api<{ callId: string; notes: string }>("/calls", {});
+
+      const runTool = async (name: string, args: Record<string, unknown>): Promise<ToolAnswer> => {
+        setBusy(true);
+        try {
+          if (name === "show_card") {
+            if (!isCardKind(args.kind)) return { output: { error: { message: "There is no such card" } }, reply: true };
+            await refresh();
+            setCard(args.kind);
+            return { output: { shown: args.kind }, reply: false };
+          }
+          return { output: await api<Record<string, unknown>>(`/calls/${callId}/tools`, { name, arguments: args }), reply: true };
+        } catch (error) {
+          // Every tool call needs an answer, or the agent waits forever.
+          console.error(error);
+          return { output: { error: { message: "The lookup didn't answer" } }, reply: true };
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const next = (live ? createLiveSession : createSimulatedSession)({
+        callId,
+        notes,
+        runTool,
+        video: video.current,
+        audio: audio.current,
+        events: {
+          onLive: () => {
+            setNotice(null);
+            setPhase("live");
+          },
+          onCustomer: (id, content) =>
+            update((current) =>
+              current.some((line) => line.id === id)
+                ? current.map((line) => (line.id === id ? { ...line, content } : line))
+                : [...current, { id, role: "user", content }],
+            ),
+          onAgent: (words) => {
+            if (!replying) {
+              replying = true;
+              count++;
+            }
+            const id = `agent-${count}`;
+            update((current) =>
+              current.some((line) => line.id === id)
+                ? current.map((line) => (line.id === id ? { ...line, content: line.content + words } : line))
+                : [...current, { id, role: "assistant", content: words.trimStart() }],
+            );
+          },
+          onAgentDone: () => {
+            replying = false;
+          },
+          onNotice: setNotice,
+          onEnded: (message) => {
+            session.current = null;
+            setNotice(message);
+            setPhase("ended");
+            const turns = transcript.current.map(({ role, content }) => ({ role, content }));
+            api(`/calls/${callId}/end`, { transcript: turns }).catch(console.error);
+          },
+        },
+      });
+      session.current = next;
+      await next.start();
+    } catch (error) {
+      session.current = null;
+      setNotice(error instanceof StartError ? error.message : "The call couldn't start. Try again.");
+      setPhase("ended");
+    }
+  }
+
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || !session.current) return;
+    setDraft("");
+    // Nuance doesn't send typed words back, so the page shows them itself.
+    if (live) update((current) => [...current, { id: `typed-${current.length}`, role: "user", content: text }]);
+    await session.current.type(text).catch(() => setNotice("That message didn't get through. Try again."));
+  }
+
+  async function toggleMute() {
+    await session.current?.setMuted(!muted);
+    setMuted(!muted);
+  }
+
+  const active = phase === "starting" || phase === "live";
+  return (
+    <main className="call">
+      <div className="stage">
+        <div className={`screen ${phase}`}>
+          <video ref={video} autoPlay playsInline muted hidden={!live || phase !== "live"} />
+          <audio ref={audio} autoPlay />
+          {!(live && phase === "live") && (
+            <div className="still">
+              <span className="initial">M</span>
+              <strong>{phase === "starting" ? "Mira is getting ready" : "Mira, AI agent"}</strong>
+              {phase === "starting" && live && <span>This can take up to half a minute.</span>}
+              {!live && <span>Simulated: scripted answers, no voice or video</span>}
+            </div>
+          )}
+        </div>
+        <div className="controls">
+          {active ? (
+            <>
+              {live && phase === "live" && <button onClick={toggleMute}>{muted ? "Unmute" : "Mute"}</button>}
+              <button className="danger" onClick={() => session.current?.hangUp()}>
+                {phase === "live" ? "Hang up" : "Cancel"}
+              </button>
+            </>
+          ) : (
+            <button className="primary" onClick={start}>
+              {phase === "ended" ? "Call again" : "Start the call"}
+            </button>
+          )}
+          <span role="status">{notice ?? (busy ? "Looking that up" : "")}</span>
+        </div>
+        {!active && live && <p className="hint">You talk with an AI agent. Nuance Labs records and transcribes the call.</p>}
+        {card && <Card kind={card} data={data} />}
+      </div>
+      <section className="talk">
+        <h1>Conversation</h1>
+        <ol ref={captions}>
+          {lines.length === 0 && (
+            <li className="empty">
+              Ask about a bill, data, a contract, roaming or broadband. Try “Why is my bill higher?” or “How much data do I have left?”
+            </li>
+          )}
+          {lines.map((line) => (
+            <li key={line.id} className={line.role}>
+              <span>{line.role === "user" ? "You" : "Mira"}</span>
+              {line.content}
+            </li>
+          ))}
+        </ol>
+        <form onSubmit={send}>
+          <input
+            aria-label="Type a message"
+            placeholder={phase === "live" ? "Type instead of talking" : "Start the call to type"}
+            value={draft}
+            maxLength={2000}
+            disabled={phase !== "live"}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <button disabled={phase !== "live" || !draft.trim()}>Send</button>
+        </form>
+      </section>
+    </main>
+  );
+}
