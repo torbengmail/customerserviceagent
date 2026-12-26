@@ -27,9 +27,9 @@ A call costs $0.10 a minute and stops after 15 minutes. The first call takes a f
 
 | Customer | Try |
 | --- | --- |
-| Emma Larsen | Why is my bill higher? How much data does Noah have left? Add a roaming pack. When does my contract end? |
-| Daniel Reed | My internet is down. Which mobile plan would be cheaper? |
-| Priya Shah | What is this GameVault charge? My internet is slow. When is the technician coming? |
+| Jens Jensen | Why is my bill higher? How much data does Noah have left? Add a roaming pack. When does my contract end? |
+| Martin Martinsen | My internet is down. Which mobile plan would be cheaper? |
+| Louise Louisesen | What is this GameVault charge? My internet is slow. When is the technician coming? |
 
 Then try to break it: ask about a neighbour's account, change your mind before a purchase, or ask for a refund.
 

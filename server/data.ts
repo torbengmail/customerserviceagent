@@ -66,22 +66,22 @@ export function createDb(now = new Date()): Db {
   );
   add(
     "customers",
-    ["emma", "Emma Larsen", "Emma", "14 Harbour Street, Westbay", "Westbay", "2019"],
-    ["daniel", "Daniel Reed", "Daniel", "3 Mill Lane, Northgate", "Northgate", "2022"],
-    ["priya", "Priya Shah", "Priya", "27 Orchard Road, Eastfield", "Eastfield", "2016"],
+    ["jens", "Jens Jensen", "Jens", "14 Harbour Street, Westbay", "Westbay", "2019"],
+    ["martin", "Martin Martinsen", "Martin", "3 Mill Lane, Northgate", "Northgate", "2022"],
+    ["louise", "Louise Louisesen", "Louise", "27 Orchard Road, Eastfield", "Eastfield", "2016"],
   );
   const contract = (months: number) => iso(addDays(monthStart(now, months + 1), -1));
   add(
     "lines",
-    ["L1", "emma", "Emma's mobile", "+1 555 010 1142", "Mobile Plus", contract(4)],
-    ["L2", "emma", "Noah's mobile", "+1 555 010 1143", "Mobile Start", contract(4)],
-    ["L3", "emma", "Home broadband", "", "Fibre 500", contract(9)],
-    ["L4", "daniel", "Daniel's mobile", "+1 555 010 2207", "Mobile Max", null],
-    ["L5", "daniel", "Home broadband", "", "Fibre 100", null],
-    ["L6", "priya", "Priya's mobile", "+1 555 010 3318", "Mobile Max", contract(14)],
-    ["L7", "priya", "Arjun's mobile", "+1 555 010 3319", "Mobile Plus", contract(14)],
-    ["L8", "priya", "Maya's mobile", "+1 555 010 3320", "Mobile Start", contract(14)],
-    ["L9", "priya", "Home broadband", "", "Fibre 500", contract(2)],
+    ["L1", "jens", "Jens's mobile", "+1 555 010 1142", "Mobile Plus", contract(4)],
+    ["L2", "jens", "Noah's mobile", "+1 555 010 1143", "Mobile Start", contract(4)],
+    ["L3", "jens", "Home broadband", "", "Fibre 500", contract(9)],
+    ["L4", "martin", "Martin's mobile", "+1 555 010 2207", "Mobile Max", null],
+    ["L5", "martin", "Home broadband", "", "Fibre 100", null],
+    ["L6", "louise", "Louise's mobile", "+1 555 010 3318", "Mobile Max", contract(14)],
+    ["L7", "louise", "Arjun's mobile", "+1 555 010 3319", "Mobile Plus", contract(14)],
+    ["L8", "louise", "Maya's mobile", "+1 555 010 3320", "Mobile Start", contract(14)],
+    ["L9", "louise", "Home broadband", "", "Fibre 500", contract(2)],
   );
   add(
     "usage",
@@ -101,31 +101,31 @@ export function createDb(now = new Date()): Db {
   const lastMonth = monthStart(now, -1).toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
   const accounts: { id: string; prefix: string; monthly: Item[]; latest: Item[]; paysLatest: boolean }[] = [
     {
-      id: "emma",
-      prefix: "E",
+      id: "jens",
+      prefix: "A",
       monthly: [
-        ["Mobile Plus, Emma's mobile", 2500],
+        ["Mobile Plus, Jens's mobile", 2500],
         ["Mobile Start, Noah's mobile", 1500],
         ["Fibre 500, Home broadband", 4500],
       ],
-      latest: [[`Data roaming in Switzerland, 12 to 14 ${lastMonth}, Emma's mobile`, 4650]],
+      latest: [[`Data roaming in Switzerland, 12 to 14 ${lastMonth}, Jens's mobile`, 4650]],
       paysLatest: true,
     },
     {
-      id: "daniel",
-      prefix: "D",
+      id: "martin",
+      prefix: "B",
       monthly: [
-        ["Mobile Max, Daniel's mobile", 4000],
+        ["Mobile Max, Martin's mobile", 4000],
         ["Fibre 100, Home broadband", 3500],
       ],
       latest: [],
       paysLatest: true,
     },
     {
-      id: "priya",
-      prefix: "P",
+      id: "louise",
+      prefix: "C",
       monthly: [
-        ["Mobile Max, Priya's mobile", 4000],
+        ["Mobile Max, Louise's mobile", 4000],
         ["Mobile Plus, Arjun's mobile", 2500],
         ["Mobile Start, Maya's mobile", 1500],
         ["Fibre 500, Home broadband", 4500],
@@ -155,8 +155,8 @@ export function createDb(now = new Date()): Db {
   ]);
   add(
     "faults",
-    ["F21", "emma", "Router replaced after dropped connections", "closed", null],
-    ["F34", "priya", "No signal in the upstairs socket", "technician booked", iso(addDays(now, 5))],
+    ["F21", "jens", "Router replaced after dropped connections", "closed", null],
+    ["F34", "louise", "No signal in the upstairs socket", "technician booked", iso(addDays(now, 5))],
   );
 
   const price = (name: string) =>
