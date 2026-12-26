@@ -26,9 +26,13 @@ export function Handover() {
     <div className="page">
       <header>
         <span className="brand">Larkfield</span>
-        <button className="link" onClick={load}>
-          Refresh
-        </button>
+        <nav>
+          <a href="/">Support page</a>
+          <a href="/dashboard">Dashboard</a>
+          <button className="link" onClick={load}>
+            Refresh
+          </button>
+        </nav>
       </header>
       <main className="tickets">
         <h1>Customers waiting for a colleague</h1>

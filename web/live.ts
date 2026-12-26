@@ -119,7 +119,7 @@ export function createLiveSession({ callId, notes, events, runTool, maxCallSecon
     await conversation.append("thinking", notes);
     await conversation.sendInterfaceEvent({
       type: "response.create",
-      response: { instructions: "Greet the customer by first name, say you are Mira from Larkfield, and ask how you can help." },
+      response: { instructions: "Greet the customer by first name, say you are Mira from Larkfield, tell them about an outage at their address if the notes mention one, and ask how you can help." },
     });
   }
 

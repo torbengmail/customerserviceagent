@@ -1,14 +1,13 @@
 import type { AddressInfo } from "node:net";
 import { afterEach, expect, test, vi } from "vitest";
 import { createApp, type AppOptions } from "../server/app.ts";
-import { createDb } from "../server/data.ts";
 import { createNuance, NuanceError, tokenRequest, type Nuance } from "../server/nuance.ts";
 
 const closing: (() => void)[] = [];
 afterEach(() => closing.splice(0).forEach((close) => close()));
 
 async function serve(nuance?: Nuance, options: Partial<AppOptions> = {}) {
-  const server = createApp({ db: createDb(), nuance, ...options });
+  const server = createApp({ nuance, ...options });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   closing.push(() => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
@@ -94,7 +93,7 @@ test("asks Nuance for the same reviewed prompt for everyone, with an anonymous i
 
 const PASSWORD = "correct horse battery";
 test("a hosted copy shows nothing without the password", async () => {
-  const server = createApp({ db: createDb(), password: PASSWORD });
+  const server = createApp({ password: PASSWORD });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   closing.push(() => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -103,7 +102,7 @@ test("a hosted copy shows nothing without the password", async () => {
     fetch(`${base}/login`, { method: "POST", body: new URLSearchParams({ password }), redirect: "manual" });
 
   expect((await get("/healthz")).status).toBe(200);
-  for (const path of ["/api/customers", "/api/tickets", "/api/me", "/assets/index.js"]) expect((await get(path)).status).toBe(401);
+  for (const path of ["/api/customers", "/api/tickets", "/api/dashboard", "/api/me", "/assets/index.js"]) expect((await get(path)).status).toBe(401);
   expect(await (await get("/handover")).text()).toContain("Enter the password");
   expect((await get("/api/tickets", "larkfield_visitor=guess")).status).toBe(401);
   expect((await signIn("wrong")).status).toBe(401);
@@ -148,4 +147,36 @@ test("shows PUK codes only for the customer's own lines", async () => {
   await jens("/identify", { customerId: "jens" });
   expect((await jens("/puk")).body.map((line: any) => line.name)).toEqual(["Jens's mobile", "Noah's mobile"]);
   expect(JSON.stringify((await jens("/me")).body)).not.toContain("puk");
+});
+
+test("two testers playing the same customer don't see each other's changes", async () => {
+  const browser = await serve();
+  const [one, two] = [browser(), browser()];
+  for (const user of [one, two]) await user("/identify", { customerId: "jens" });
+  await one("/router", { situation: "no_power" });
+  expect((await one("/me")).body.router).toMatchObject({ situation: "no_power", power: false });
+  expect((await two("/me")).body.router).toMatchObject({ situation: "frozen", power: true });
+  await one("/router", { touch: "power" });
+  expect((await one("/me")).body.router.lights).toEqual({ power: "green", internet: "green", wifi: "green" });
+  expect((await one("/router", { situation: "constructor" })).status).toBe(400);
+  const { callId } = (await one("/calls", {})).body;
+  expect((await two(`/calls/${callId}/tools`, { name: "get_account" })).status).toBe(404);
+});
+
+test("the dashboard counts answered calls with their length and outcome", async () => {
+  let time = new Date("2026-12-26T12:00:00Z");
+  const nuance = { mintToken: async () => "st_test", transcript: async () => null, end: async () => {} };
+  const user = (await serve(nuance, { now: () => time }))();
+  await user("/identify", { customerId: "jens" });
+  const unanswered = (await user("/calls", {})).body.callId;
+  await user(`/calls/${unanswered}/end`, {});
+  const { callId } = (await user("/calls", {})).body;
+  await user(`/calls/${callId}/started`, { conversationId: CONVERSATION });
+  await user(`/calls/${callId}/tools`, { name: "router_action", arguments: { action: "restart" } });
+  await user(`/calls/${callId}/tools`, { name: "finish_call", arguments: { category: "Broadband", solved: true, summary: "Restarted your router." } });
+  time = new Date("2026-12-26T12:03:00Z");
+  expect((await user(`/calls/${callId}/end`, {})).body).toEqual({ summary: "Restarted your router.", actions: ["Restarted the router"], ticket: null });
+  const { calls } = (await user("/dashboard")).body;
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({ customer: "Jens Jensen", live: true, category: "Broadband", solved: true, seconds: 180 });
 });

@@ -2,14 +2,15 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
-import type { Db } from "./data.ts";
+import { closeCall } from "./actions.ts";
+import { createLog } from "./data.ts";
 import { createGate } from "./gate.ts";
 import { createIdentity } from "./identity.ts";
 import { NuanceError, type Nuance, type Turn } from "./nuance.ts";
+import { isSituation, setSituation, touchRouter } from "./router.ts";
 import { openingNotes, pageData, pukCodes, runTool, type ToolContext } from "./tools.ts";
 
 export interface AppOptions {
-  db: Db;
   /** Left out, the page talks to the simulated agent. */
   nuance?: Nuance;
   staticDir?: string;
@@ -32,6 +33,8 @@ class HttpError extends Error {
 }
 
 const MAX_BODY = 200_000;
+/** What Nuance charges, in dollars. */
+const PRICE_PER_MINUTE = 0.1;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -65,7 +68,7 @@ function readTurns(value: unknown): Turn[] {
 }
 
 export function createApp(options: AppOptions) {
-  const { db, nuance, staticDir, password, now = () => new Date(), maxCallSeconds = 900, maxCallsPerDay = 50 } = options;
+  const { nuance, staticDir, password, now = () => new Date(), maxCallSeconds = 900, maxCallsPerDay = 50 } = options;
   const gate = password ? createGate(password) : null;
   let recentCalls: number[] = [];
 
@@ -76,24 +79,35 @@ export function createApp(options: AppOptions) {
   }
 
   /** Ends the call if the page didn't: the page's own limit can be changed by whoever runs it. */
-  function endLater(conversationId: string) {
-    setTimeout(() => nuance?.end(conversationId).catch(console.error), (maxCallSeconds + 60) * 1000).unref();
+  function endLater(conversationId: string, callId: string) {
+    setTimeout(
+      () => {
+        nuance?.end(conversationId).catch(console.error);
+        log.prepare("UPDATE calls SET ended = ? WHERE id = ? AND ended IS NULL").run(now().toISOString(), callId);
+      },
+      (maxCallSeconds + 60) * 1000,
+    ).unref();
   }
 
-  const identity = createIdentity(db);
+  const log = createLog();
+  const identity = createIdentity(now);
+
+  function contextOf(request: IncomingMessage, callId = ""): ToolContext {
+    const session = identity.accountsOf(request);
+    if (!session) throw new HttpError(401, "Choose a customer first");
+    return { ...session, log, callId, now: now() };
+  }
 
   /** The signed-in customer's own call, or a 404 that doesn't say whose it is. */
   function ownCall(request: IncomingMessage, callId: string) {
-    const customerId = identity.customerOf(request);
-    if (!customerId) throw new HttpError(401, "Choose a customer first");
-    const call = db.prepare("SELECT * FROM calls WHERE id = ? AND customer_id = ?").get(callId, customerId);
+    const context = contextOf(request, callId);
+    const call = log.prepare("SELECT * FROM calls WHERE id = ? AND session = ?").get(callId, identity.sessionOf(request));
     if (!call) throw new HttpError(404, "No such call");
-    const context: ToolContext = { db, customerId, callId, now: now() };
     return { call: call as Record<string, string | null>, context };
   }
 
   async function transcriptOf(callId: string): Promise<Turn[] | null> {
-    const call = db.prepare("SELECT nuance_id, transcript FROM calls WHERE id = ?").get(callId) as Record<string, string | null>;
+    const call = log.prepare("SELECT nuance_id, transcript FROM calls WHERE id = ?").get(callId) as Record<string, string | null>;
     if (call.transcript) return JSON.parse(call.transcript);
     if (!nuance || !call.nuance_id) return null;
     // Nuance writes the transcript shortly after the call, so it is fetched
@@ -102,7 +116,7 @@ export function createApp(options: AppOptions) {
       console.error("Couldn't fetch the transcript:", error);
       return null;
     });
-    if (turns) db.prepare("UPDATE calls SET transcript = ? WHERE id = ?").run(JSON.stringify(turns), callId);
+    if (turns) log.prepare("UPDATE calls SET transcript = ? WHERE id = ?").run(JSON.stringify(turns), callId);
     return turns;
   }
 
@@ -117,21 +131,27 @@ export function createApp(options: AppOptions) {
       return { ok: true };
     }
     if (route === "GET /api/me") {
-      const customerId = identity.customerOf(request);
-      if (!customerId) throw new HttpError(401, "Choose a customer first");
-      return { mode: nuance ? "live" : "simulated", shared: Boolean(gate), maxCallSeconds, ...pageData({ db, customerId, callId: "", now: now() }) };
+      return { mode: nuance ? "live" : "simulated", shared: Boolean(gate), maxCallSeconds, ...pageData(contextOf(request)) };
     }
-    if (route === "GET /api/puk") {
-      const customerId = identity.customerOf(request);
-      if (!customerId) throw new HttpError(401, "Choose a customer first");
-      return pukCodes({ db, customerId, callId: "", now: now() });
+    if (route === "GET /api/puk") return pukCodes(contextOf(request));
+    // The tester chooses what is wrong with the broadband, and works the router by hand.
+    if (route === "POST /api/router") {
+      const { db, customerId } = contextOf(request);
+      const { situation, touch } = await readJson(request);
+      if (isSituation(situation)) setSituation(db, customerId, situation);
+      else if (touch === "power" || touch === "cable") touchRouter(db, customerId, touch);
+      else throw new HttpError(400, "Expected a situation or a part to touch");
+      return { ok: true };
     }
     if (route === "POST /api/calls") {
-      const customerId = identity.customerOf(request);
-      if (!customerId) throw new HttpError(401, "Choose a customer first");
       const callId = randomUUID();
-      db.prepare("INSERT INTO calls (id, customer_id, started) VALUES (?, ?, ?)").run(callId, customerId, now().toISOString());
-      return { callId, notes: openingNotes({ db, customerId, callId, now: now() }) };
+      const context = contextOf(request, callId);
+      const { name } = context.db.prepare("SELECT name FROM customers WHERE id = ?").get(context.customerId) as { name: string };
+      // A real call is answered once Nuance has given it an id.
+      log
+        .prepare("INSERT INTO calls (id, session, customer, live, answered) VALUES (?, ?, ?, ?, ?)")
+        .run(callId, identity.sessionOf(request), name, Number(Boolean(nuance)), nuance ? null : now().toISOString());
+      return { callId, notes: openingNotes(context) };
     }
     if (callRoute && request.method === "POST") {
       const [, callId, action] = callRoute as unknown as [string, string, string];
@@ -153,35 +173,43 @@ export function createApp(options: AppOptions) {
         if (typeof body.conversationId !== "string" || !UUID.test(body.conversationId)) {
           throw new HttpError(400, "Expected a conversation id");
         }
-        const { changes } = db
-          .prepare("UPDATE OR IGNORE calls SET nuance_id = ? WHERE id = ? AND nuance_id IS NULL")
-          .run(body.conversationId, callId);
+        const { changes } = log
+          .prepare("UPDATE OR IGNORE calls SET nuance_id = ?, answered = ? WHERE id = ? AND nuance_id IS NULL")
+          .run(body.conversationId, now().toISOString(), callId);
         if (!changes) throw new HttpError(409, "This call or conversation is already registered");
-        endLater(body.conversationId);
+        endLater(body.conversationId, callId);
         return { ok: true };
       }
       // Only a simulated call takes its transcript from the page.
       const turns = nuance || call.transcript ? [] : readTurns(body.transcript);
-      db.prepare("UPDATE calls SET ended = COALESCE(ended, ?), transcript = COALESCE(transcript, ?) WHERE id = ?").run(
-        now().toISOString(),
-        turns.length ? JSON.stringify(turns) : null,
-        callId,
-      );
-      return { ok: true };
+      if (turns.length) log.prepare("UPDATE calls SET transcript = ? WHERE id = ?").run(JSON.stringify(turns), callId);
+      return closeCall(context);
     }
     // The colleague's side. It has no sign-in of its own: anyone who can open the
     // demo can read it, which is fine only because the accounts are made up.
     if (route === "GET /api/tickets") {
-      return db
+      return log.prepare("SELECT id, created, reason, summary, customer FROM tickets ORDER BY created DESC, id DESC").all();
+    }
+    if (route === "GET /api/dashboard") {
+      const calls = log
         .prepare(
-          `SELECT t.id, t.created, t.reason, t.summary, c.name AS customer FROM tickets t
-           JOIN customers c ON c.id = t.customer_id ORDER BY t.created DESC, t.id DESC`,
+          `SELECT c.id, c.customer, c.live, c.answered, c.ended, c.category, c.solved, c.summary, t.id AS ticket FROM calls c
+           LEFT JOIN tickets t ON t.call_id = c.id WHERE c.answered IS NOT NULL AND c.ended IS NOT NULL ORDER BY c.answered DESC`,
         )
-        .all();
+        .all() as Record<string, any>[];
+      return {
+        pricePerMinute: PRICE_PER_MINUTE,
+        calls: calls.map(({ live, ended, solved, ...call }) => ({
+          ...call,
+          live: Boolean(live),
+          solved: solved === null ? null : Boolean(solved),
+          seconds: Math.round((Date.parse(ended) - Date.parse(call.answered)) / 1000),
+        })),
+      };
     }
     const ticketRoute = path.match(/^\/api\/tickets\/([^/]+)\/transcript$/);
     if (ticketRoute && request.method === "GET") {
-      const ticket = db.prepare("SELECT call_id FROM tickets WHERE id = ?").get(ticketRoute[1]!) as { call_id: string } | undefined;
+      const ticket = log.prepare("SELECT call_id FROM tickets WHERE id = ?").get(ticketRoute[1]!) as { call_id: string } | undefined;
       if (!ticket) throw new HttpError(404, "No such ticket");
       return { turns: await transcriptOf(ticket.call_id) };
     }

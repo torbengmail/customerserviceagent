@@ -1,13 +1,14 @@
 import { describe, expect, test } from "vitest";
 import { SYSTEM_PROMPT, TOOL_INSTRUCTIONS, TOOLS } from "../server/agent.ts";
-import { createDb } from "../server/data.ts";
+import { createAccounts, createLog } from "../server/data.ts";
 import { withoutPhoneNumbers } from "../server/phone.ts";
+import { setSituation, SITUATIONS, type Situation } from "../server/router.ts";
 import { fullMonthsUntil, openingNotes, pukCodes, runTool } from "../server/tools.ts";
 
 const now = new Date("2026-12-26T12:00:00Z");
 const setup = (customerId: string, date = now) => {
-  const context = { db: createDb(date), customerId, callId: "call-1", now: date };
-  return (name: string, args = {}) => runTool(context, name, args) as any;
+  const context = { db: createAccounts(date), log: createLog(), customerId, callId: "call-1", now: date };
+  return Object.assign((name: string, args = {}) => runTool(context, name, args) as any, { context });
 };
 
 test("removes phone numbers however they are written, and keeps what is not one", () => {
@@ -24,13 +25,17 @@ test("nothing the agent receives holds a phone number or was mangled by the filt
     const date = new Date(Date.UTC(2027, month, 1 + month * 2));
     for (const customerId of ["jens", "martin", "louise"]) {
       const run = setup(customerId, date);
-      const context = { db: createDb(date), customerId, callId: "x", now: date };
+      const { context } = run;
       const seen = [
         openingNotes(context),
         ...["get_account", "get_usage", "check_service"].map((name) => JSON.stringify(run(name))),
         JSON.stringify(run("get_bills", { months: 6 })),
         JSON.stringify(run("search_help", { query: "plans roaming bill" })),
         JSON.stringify(run("search_help", { query: "puk code" })),
+        ...Object.keys(SITUATIONS).map((situation) => {
+          setSituation(context.db, customerId, situation as Situation);
+          return JSON.stringify(run("check_service"));
+        }),
       ].join("\n");
       expect(seen).not.toMatch(/555|number removed|undefined|NaN|"error"/);
       const codes = pukCodes(context) as { puk: string }[];
@@ -45,6 +50,8 @@ test("what Nuance reviews is plain English letters and within its limits", () =>
   expect(JSON.stringify([SYSTEM_PROMPT, TOOL_INSTRUCTIONS, TOOLS])).toMatch(/^[\x20-\x7e]*$/);
   expect(SYSTEM_PROMPT.length).toBeLessThan(20_000);
   expect(TOOLS.length).toBeLessThanOrEqual(16);
+  expect(new Set(TOOLS.map((tool) => tool.name)).size).toBe(TOOLS.length);
+  for (const tool of TOOLS) expect(tool.description.length).toBeLessThan(2000);
 });
 
 test("explains a higher bill", () => {
@@ -100,4 +107,59 @@ test("one call makes one ticket", () => {
 
 test("answers an unknown tool with an error", () => {
   expect(setup("jens")("constructor").error.message).toBe("There is no such tool");
+});
+
+test("every tool the agent is told about exists", () => {
+  for (const { name } of TOOLS) {
+    if (name !== "show_card") expect(setup("jens")(name).error?.message, name).not.toBe("There is no such tool");
+  }
+});
+
+describe("credits", () => {
+  const credit = { action: "credit", bill_id: "C106", charge: "GameVault subscription, bought from another company through Maya's mobile", amount: "$9.99" };
+  test("are given once and lower the bill", () => {
+    const run = setup("louise");
+    const before = run("get_bills").bills[0].still_to_pay;
+    expect(run("billing_action", credit).result).toBe("credited");
+    expect(run("billing_action", credit).result).toMatch(/already credited/);
+    expect([before, run("get_bills").bills[0].still_to_pay]).toEqual(["$134.99", "$125.00"]);
+  });
+  test("stop at the limit across all bills", () => {
+    const run = setup("jens");
+    const charge = "Mobile Start, Noah's mobile";
+    expect(run("billing_action", { action: "credit", bill_id: "A106", charge, amount: "$15.00" }).result).toBe("credited");
+    expect(run("billing_action", { action: "credit", bill_id: "A105", charge, amount: "$15.00" }).error.message).toMatch(/up to \$5\.00 more/);
+  });
+  test.each([
+    ["more than the charge", { amount: "$10.00" }, /at most \$9\.99/],
+    ["a negative amount", { amount: "-$5.00" }, /more than zero/],
+    ["no amount", { amount: undefined }, /more than zero/],
+    ["another customer's bill", { bill_id: "A106" }, /no bill/],
+  ])("refuse %s", (_name, change, message) => {
+    expect(setup("louise")("billing_action", { ...credit, ...change }).error.message).toMatch(message);
+  });
+});
+
+test("plans: a smaller one waits for the contract, and the price must be agreed", () => {
+  const run = setup("louise");
+  expect(run("change_plan", { line_id: "L6", plan: "Mobile Plus", agreed_price: "$25.00" }).error.message).toMatch(/after the contract ends/);
+  expect(run("change_plan", { line_id: "L8", plan: "Mobile Plus", agreed_price: "$20.00" }).error.message).toMatch(/costs \$25\.00/);
+  expect(run("change_plan", { line_id: "L8", plan: "Fibre 100", agreed_price: "$35.00" }).error.message).toMatch(/no mobile plan/);
+  expect(run("change_plan", { line_id: "L8", plan: "Mobile Plus", agreed_price: "$25.00" }).difference).toBe("$10.00 more a month");
+});
+
+test("the router: only the action that can work is run", () => {
+  const run = setup("martin");
+  expect(run("router_action", { action: "restart" }).error.message).toMatch(/cannot be reached/);
+  expect(run("router_action", { action: "order_replacement" }).error.message).toMatch(/would not help/);
+  setSituation(run.context.db, "martin", "old_software");
+  run("router_action", { action: "optimize_wifi" });
+  expect(run("check_service").broadband.suggested_action).toBe("update_software");
+});
+
+test("a second call knows what happened in the first", () => {
+  const run = setup("jens");
+  run("hand_over", { reason: "Wants a refund for roaming", summary: "Above the limit" });
+  expect(run("finish_call", { category: "Bill", solved: true, summary: "Refund passed on" }).result).toMatch(/saved/);
+  expect(openingNotes(run.context)).toMatch(/Wants a refund for roaming\. Passed to a colleague.*Open ticket T101/);
 });

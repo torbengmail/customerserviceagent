@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, type CardKind, type PageData } from "./api.ts";
+import { api, type CardKind, type PageData, type Receipt } from "./api.ts";
 import { Card } from "./Cards.tsx";
 import { createLiveSession } from "./live.ts";
+import { Router } from "./Router.tsx";
 import { isCardKind, StartError, type Session, type ToolAnswer } from "./session.ts";
 import { createSimulatedSession } from "./simulated.ts";
 
@@ -15,6 +16,20 @@ interface Line {
   role: "user" | "assistant";
   content: string;
 }
+/** The card that shows what a lookup found or a change did. */
+const CARD_FOR: Record<string, CardKind> = {
+  get_account: "plan",
+  change_plan: "plan",
+  sim_action: "plan",
+  line_settings: "plan",
+  get_bills: "bill",
+  billing_action: "bill",
+  get_usage: "usage",
+  add_pack: "usage",
+  check_service: "service",
+  router_action: "service",
+  manage_visit: "service",
+};
 type Phase = "idle" | "starting" | "live" | "ended";
 
 export function Support() {
@@ -42,7 +57,7 @@ export function Support() {
           <span className="who">
             {data.account.name}
             <button className="link" onClick={() => location.reload()}>
-              Switch customer
+              Start over
             </button>
           </span>
         )}
@@ -60,6 +75,10 @@ export function Support() {
             </button>
           ))}
           {problem && <p className="alert">{problem}</p>}
+          <p>
+            Choosing a customer starts with a fresh account. See the <a href="/dashboard">dashboard</a> or the{" "}
+            <a href="/handover">tickets for colleagues</a>.
+          </p>
         </main>
       )}
     </div>
@@ -72,6 +91,7 @@ function Call({ data, refresh }: { data: PageData; refresh: () => Promise<void> 
   const [lines, setLines] = useState<Line[]>([]);
   const [card, setCard] = useState<CardKind | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [busy, setBusy] = useState(false);
   const [muted, setMuted] = useState(false);
   const [draft, setDraft] = useState("");
@@ -100,6 +120,7 @@ function Call({ data, refresh }: { data: PageData; refresh: () => Promise<void> 
     setNotice(null);
     setMuted(false);
     setCard(null);
+    setReceipt(null);
     update(() => []);
     let replying = false;
     let count = 0;
@@ -118,7 +139,11 @@ function Call({ data, refresh }: { data: PageData; refresh: () => Promise<void> 
             }
             return { output: { shown: args.kind }, reply: false };
           }
-          return { output: await api<Record<string, unknown>>(`/calls/${callId}/tools`, { name, arguments: args }), reply: true };
+          const output = await api<Record<string, unknown>>(`/calls/${callId}/tools`, { name, arguments: args });
+          const kind = args.action === "accept_offer" ? "plan" : CARD_FOR[name];
+          // The agent shouldn't wait for the card.
+          if (kind && !output.error) refresh().then(() => setCard(kind), console.error);
+          return { output, reply: true };
         } catch (error) {
           // Every tool call needs an answer, or the agent waits forever.
           console.error(error);
@@ -168,7 +193,7 @@ function Call({ data, refresh }: { data: PageData; refresh: () => Promise<void> 
             setPhase("ended");
             setCard((shown) => (shown === "puk" ? null : shown));
             const turns = transcript.current.map(({ role, content }) => ({ role, content }));
-            api(`/calls/${callId}/end`, { transcript: turns }).catch(console.error);
+            api<Receipt>(`/calls/${callId}/end`, live ? {} : { transcript: turns }).then(setReceipt, console.error);
           },
         },
       });
@@ -234,35 +259,58 @@ function Call({ data, refresh }: { data: PageData; refresh: () => Promise<void> 
             {data.shared && " If the agent hands over your call, other testers can read the transcript."}
           </p>
         )}
+        {receipt && phase === "ended" && <Summary receipt={receipt} />}
         {card && <Card kind={card} data={data} />}
       </div>
-      <section className="talk">
-        <h1>Conversation</h1>
-        <ol ref={captions}>
-          {lines.length === 0 && (
-            <li className="empty">
-              Ask about a bill, data, a contract, roaming or broadband. Try “Why is my bill higher?” or “How much data do I have left?”
-            </li>
-          )}
-          {lines.map((line) => (
-            <li key={line.id} className={line.role}>
-              <span>{line.role === "user" ? "You" : "Mira"}</span>
-              {line.content}
-            </li>
-          ))}
-        </ol>
-        <form onSubmit={send}>
-          <input
-            aria-label="Type a message"
-            placeholder={phase === "live" ? "Type instead of talking" : "Start the call to type"}
-            value={draft}
-            maxLength={2000}
-            disabled={phase !== "live"}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <button disabled={phase !== "live" || !draft.trim()}>Send</button>
-        </form>
-      </section>
+      <div className="stage">
+        <section className="talk">
+          <h1>Conversation</h1>
+          <ol ref={captions}>
+            {lines.length === 0 && (
+              <li className="empty">
+                Ask about a bill, a plan, data, roaming, a lost phone or broadband. Try “My internet is slow”, “Which plan fits me best?” or “I
+                lost my phone”.
+              </li>
+            )}
+            {lines.map((line) => (
+              <li key={line.id} className={line.role}>
+                <span>{line.role === "user" ? "You" : "Mira"}</span>
+                {line.content}
+              </li>
+            ))}
+          </ol>
+          <form onSubmit={send}>
+            <input
+              aria-label="Type a message"
+              placeholder={phase === "live" ? "Type instead of talking" : "Start the call to type"}
+              value={draft}
+              maxLength={2000}
+              disabled={phase !== "live"}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <button disabled={phase !== "live" || !draft.trim()}>Send</button>
+          </form>
+        </section>
+        <Router data={data} locked={active} refresh={refresh} />
+      </div>
     </main>
+  );
+}
+
+function Summary({ receipt }: { receipt: Receipt }) {
+  if (!receipt.summary && !receipt.actions.length) return null;
+  return (
+    <section className="card">
+      <h2>Summary of your call</h2>
+      {receipt.summary && <p>{receipt.summary}</p>}
+      {receipt.actions.length > 0 && (
+        <ul>
+          {receipt.actions.map((action, index) => (
+            <li key={index}>{action}</li>
+          ))}
+        </ul>
+      )}
+      <small>A real service would also send this by email or text.</small>
+    </section>
   );
 }

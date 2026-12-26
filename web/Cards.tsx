@@ -42,36 +42,55 @@ export function Card({ kind, data }: { kind: CardKind; data: PageData }) {
             </div>
           ))}
           <div className="total">
-            <dt>Total, {bill.status}</dt>
+            <dt>Total</dt>
             <dd>{bill.total}</dd>
           </div>
+          {bill.credits.map((credit) => (
+            <div key={credit.for}>
+              <dt>Credit for {credit.for}</dt>
+              <dd>-{credit.amount}</dd>
+            </div>
+          ))}
+          {bill.still_to_pay && (
+            <div className="total">
+              <dt>Still to pay</dt>
+              <dd>{bill.still_to_pay}</dd>
+            </div>
+          )}
         </dl>
+        <p>This bill is {bill.status}.</p>
       </section>
     );
   }
   if (kind === "service") {
-    const { outages, broadband, faults } = data.service;
+    const { outages, broadband, technician_visits } = data.service;
+    const speeds = [
+      ["Your plan", broadband.plan_speed],
+      ["Line to the router", broadband.speed_to_router],
+      ["On Wi-Fi", broadband.speed_on_wifi],
+    ] as const;
     return (
       <section className="card">
-        <h2>Your service</h2>
+        <h2>Your broadband</h2>
+        <p>{broadband.finding}.</p>
         {outages.map((outage) => (
           <p className="alert" key={outage.description}>
             {outage.description} Expected fix: {outage.expected_fix}.
           </p>
         ))}
         <dl>
-          {broadband.map((line) => (
-            <div key={line.line}>
-              <dt>
-                {line.line}, {line.result}
-              </dt>
-              <dd>{line.measured_now.replace(" megabits per second", " Mbps")}</dd>
+          {speeds.map(([name, speed]) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>{speed.replace(" megabits per second", " Mbps")}</dd>
             </div>
           ))}
-          {faults.map((fault) => (
-            <div key={fault.id}>
-              <dt>{fault.description}</dt>
-              <dd>{fault.technician_visit ? `Technician ${fault.technician_visit}` : fault.status}</dd>
+          {technician_visits.map((visit) => (
+            <div key={visit.id}>
+              <dt>
+                Technician visit<small>{visit.reason}</small>
+              </dt>
+              <dd>{visit.time}</dd>
             </div>
           ))}
         </dl>
@@ -89,7 +108,16 @@ export function Card({ kind, data }: { kind: CardKind; data: PageData }) {
       : data.account.lines.map((line) => ({
           id: line.id,
           title: `${line.name}, ${line.plan}`,
-          detail: [data.phoneNumbers[line.id], line.contract].filter(Boolean).join(", "),
+          detail: [
+            data.phoneNumbers[line.id],
+            line.contract.replace("ends", "contract ends"),
+            line.sim === "blocked" && "SIM blocked",
+            line.sim_order && `ordered: ${line.sim_order}`,
+            line.roaming === "off" && "roaming off",
+            line.paid_services_from_other_companies === "blocked" && "paid services blocked",
+          ]
+            .filter(Boolean)
+            .join(", "),
           value: line.price_per_month,
         }));
   return (
@@ -105,6 +133,20 @@ export function Card({ kind, data }: { kind: CardKind; data: PageData }) {
             <dd>{row.value}</dd>
           </div>
         ))}
+        {kind === "plan" && (
+          <div className="total">
+            <dt>
+              Every month
+              <small>
+                {data.account.offers
+                  .filter((offer) => offer.status === "accepted")
+                  .map((offer) => offer.title)
+                  .join(", ")}
+              </small>
+            </dt>
+            <dd>{data.account.monthly_total}</dd>
+          </div>
+        )}
       </dl>
     </section>
   );

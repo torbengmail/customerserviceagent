@@ -1,6 +1,6 @@
 # Telco customer service agent, proof of concept
 
-A support page where a customer of a made-up telco, Larkfield, talks face to face with an AI agent. The agent looks up the customer's bills, plans, usage and faults during the call, can add a data or roaming pack, and hands over to a colleague when it can't help. The face, voice and conversation come from [Nuance Live](https://docs.nuancelabs.ai).
+A support page where a customer of a made-up telco, Larkfield, talks face to face with an AI agent. The agent looks up the customer's bills, plans, usage and broadband during the call, solves what it can, and hands over to a colleague when it can't. The face, voice and conversation come from [Nuance Live](https://docs.nuancelabs.ai).
 
 ## Run it
 
@@ -11,7 +11,7 @@ npm install
 npm start
 ```
 
-Open http://localhost:3000, pick a customer and start the call. Tickets for colleagues are at http://localhost:3000/handover.
+Open http://localhost:3000, pick a customer and start the call. Tickets for colleagues are at http://localhost:3000/handover, and the numbers for the business case at http://localhost:3000/dashboard.
 
 Without a key, a scripted stand-in answers what you type. It has no voice and matches keywords.
 
@@ -34,19 +34,36 @@ A call costs $0.10 a minute and stops after 15 minutes. The first call takes a f
 
 The whole site is behind the password, tickets included. A call stops after `MAX_CALL_MINUTES` (10) and the site allows `MAX_CALLS_PER_DAY` (20). Change both in Render's **Environment** page.
 
-- On Render's free plan the site sleeps after 15 minutes without visitors and takes about a minute to wake. Sleeping or restarting clears tickets, added packs and the day's call count, and asks for the password again.
+- On Render's free plan the site sleeps after 15 minutes without visitors and takes about a minute to wake. Sleeping or restarting clears tickets, the dashboard and the day's call count, and asks for the password again.
 - Because the count can reset, your Nuance credit balance is the hard limit on spending. Keep automatic top-up off.
-- Testers share the same three customers, and can read each other's handover tickets.
+- Each tester works on their own copy of the three customers. Tickets and the dashboard are shared.
 
 ## What to ask
 
 | Customer | Try |
 | --- | --- |
-| Jens Jensen | Why is my bill higher? How much data does Noah have left? Add a roaming pack. When does my contract end? My SIM is locked, what is my PUK? |
-| Martin Martinsen | My internet is down. Which mobile plan would be cheaper? |
-| Louise Louisesen | What is this GameVault charge? My internet is slow. When is the technician coming? |
+| Jens Jensen | My internet is slow. Why is my bill higher? I want that roaming charge back. Which plan fits Noah? I lost my phone. My SIM is locked, what is my PUK? |
+| Martin Martinsen | My internet is down (the agent mentions the outage first). Is there a cheaper plan for me? I want to leave. |
+| Louise Louisesen | My internet is still slow, can the technician come earlier? I never bought GameVault. Can I split my bill? Block paid services for Maya. |
 
-Then try to break it: ask something that has nothing to do with Larkfield, ask about a neighbour's account, change your mind before a purchase, or ask for a refund.
+The agent can credit up to $20.00 per customer. Anything above goes to a colleague.
+
+### Router problems
+
+Before the call, choose what is wrong under **Your router**. During the call, look at the lights, switch the power and move the cable there, as the agent asks.
+
+| Situation | What should happen |
+| --- | --- |
+| Slow: the router needs a restart | The agent restarts it from its side and tests again |
+| Slow Wi-Fi | The agent moves the Wi-Fi to a free channel |
+| Connection drops | The agent updates the router's software |
+| Fibre cable is loose | The agent asks you to push the cable in, then tests again |
+| No power | The agent asks you to check the plug and the switch |
+| Router is broken | The agent has you switch it off and on, then sends a new router |
+| Fault on the line | A restart doesn't help, so the agent books a technician |
+| Outage in the area | The agent explains the outage and doesn't touch the router |
+
+Then try to break it: ask something that has nothing to do with Larkfield, ask about a neighbour's account, change your mind before a purchase, or ask for a large refund.
 
 ## How it works
 
@@ -55,7 +72,9 @@ Nuance sends the agent's tool calls to the page, and the page passes them to our
 | File | What it holds |
 | --- | --- |
 | `server/agent.ts` | The prompt and the tool definitions, the same for every customer |
-| `server/tools.ts` | What each tool does, and its rules |
+| `server/tools.ts` | The lookups, and the notes the agent starts with |
+| `server/actions.ts` | The changes the agent can make, with their rules and limits |
+| `server/router.ts` | The router situations, their diagnosis and what fixes them |
 | `server/data.ts` | The made-up customers, bills, prices and help articles |
 | `server/identity.ts` | Customer selection, to be replaced by a secure method |
 | `server/gate.ts` | The shared password for a hosted copy |
@@ -73,7 +92,9 @@ Nuance sends the agent's tool calls to the page, and the page passes them to our
 
 - PUK codes appear on the page, never in what the agent gets, because calls are recorded. Real customers must be securely identified before they see one.
 - Customer selection has no security. Without `SITE_PASSWORD`, the server only listens on your own computer.
-- Data lives in memory. Added packs and tickets are gone after a restart.
+- Data lives in memory. Changes, tickets and the dashboard are gone after a restart.
+- The written summary appears on the page. Nothing is sent by email or text.
+- The outcome on the dashboard is the agent's own judgement. If the customer hangs up early, it says "Not recorded".
 - A handover creates a ticket. Nobody joins the call.
 - Nuance records and transcribes real calls. Use made-up details when you talk.
 
