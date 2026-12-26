@@ -17,6 +17,8 @@ export async function api<T>(path: string, body?: object): Promise<T> {
     signal: AbortSignal.timeout(35_000),
   });
   const answer = await response.json().catch(() => null);
+  // The server restarted or the password is needed again: start over.
+  if (response.status === 401) location.assign("/");
   if (!response.ok) throw new RequestError(response.status, answer?.code ?? null, answer?.message ?? "Request failed");
   return answer;
 }
@@ -24,6 +26,9 @@ export async function api<T>(path: string, body?: object): Promise<T> {
 export type CardKind = "bill" | "usage" | "plan" | "service";
 export interface PageData {
   mode: "live" | "simulated";
+  /** A hosted copy, where testers share the accounts and tickets. */
+  shared: boolean;
+  maxCallSeconds: number;
   account: {
     name: string;
     address: string;

@@ -8,6 +8,8 @@ const COOKIE = "larkfield_session";
 
 export function createIdentity(db: Db) {
   const sessions = new Map<string, string>();
+  const sessionOf = (request: IncomingMessage) =>
+    request.headers.cookie?.match(new RegExp(`(?:^|; )${COOKIE}=([^;]+)`))?.[1] ?? "";
   return {
     choices() {
       return db.prepare("SELECT id, name, address FROM customers ORDER BY name").all();
@@ -22,8 +24,8 @@ export function createIdentity(db: Db) {
       return true;
     },
     customerOf(request: IncomingMessage): string | null {
-      const session = request.headers.cookie?.match(new RegExp(`(?:^|; )${COOKIE}=([^;]+)`))?.[1];
-      return (session && sessions.get(session)) || null;
+      return sessions.get(sessionOf(request)) ?? null;
     },
+    sessionOf,
   };
 }

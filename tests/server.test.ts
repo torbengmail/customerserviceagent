@@ -1,14 +1,14 @@
 import type { AddressInfo } from "node:net";
 import { afterEach, expect, test, vi } from "vitest";
-import { createApp } from "../server/app.ts";
+import { createApp, type AppOptions } from "../server/app.ts";
 import { createDb } from "../server/data.ts";
 import { createNuance, NuanceError, tokenRequest, type Nuance } from "../server/nuance.ts";
 
 const closing: (() => void)[] = [];
 afterEach(() => closing.splice(0).forEach((close) => close()));
 
-async function serve(nuance?: Nuance) {
-  const server = createApp({ db: createDb(), nuance });
+async function serve(nuance?: Nuance, options: Partial<AppOptions> = {}) {
+  const server = createApp({ db: createDb(), nuance, ...options });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   closing.push(() => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
@@ -52,7 +52,7 @@ test("a simulated handover keeps the page's transcript", async () => {
 test("a live handover takes its transcript from Nuance, not from the page", async () => {
   const turns = [{ role: "user" as const, content: "Real words" }];
   const transcript = vi.fn<Nuance["transcript"]>().mockResolvedValueOnce(null).mockResolvedValue(turns);
-  const browser = await serve({ mintToken: async () => "st_test", transcript });
+  const browser = await serve({ mintToken: async () => "st_test", transcript, end: async () => {} });
   const [jens, martin] = [browser(), browser()];
   await jens("/identify", { customerId: "jens" });
   await martin("/identify", { customerId: "martin" });
@@ -75,7 +75,7 @@ test("passes on Nuance's reason when a token is refused, without its details", a
   const refuse = async () => {
     throw new NuanceError(429, "credits_spent", "secret detail");
   };
-  const user = (await serve({ mintToken: refuse, transcript: async () => null }))();
+  const user = (await serve({ mintToken: refuse, transcript: async () => null, end: async () => {} }))();
   await user("/identify", { customerId: "jens" });
   const { callId } = (await user("/calls", {})).body;
   expect(await user(`/calls/${callId}/token`, {})).toEqual({ status: 502, body: { message: "Something went wrong", code: "credits_spent" } });
@@ -90,4 +90,53 @@ test("asks Nuance for the same reviewed prompt for everyone, with an anonymous i
   const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
   expect(url).toBe("https://api.nuancelabs.ai/session-tokens");
   expect(init.headers).toMatchObject({ Authorization: "Bearer nk_test" });
+});
+
+const PASSWORD = "correct horse battery";
+test("a hosted copy shows nothing without the password", async () => {
+  const server = createApp({ db: createDb(), password: PASSWORD });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  closing.push(() => server.close());
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const get = (path: string, cookie = "") => fetch(base + path, { headers: { cookie } });
+  const signIn = (password: string) =>
+    fetch(`${base}/login`, { method: "POST", body: new URLSearchParams({ password }), redirect: "manual" });
+
+  expect((await get("/healthz")).status).toBe(200);
+  for (const path of ["/api/customers", "/api/tickets", "/api/me", "/assets/index.js"]) expect((await get(path)).status).toBe(401);
+  expect(await (await get("/handover")).text()).toContain("Enter the password");
+  expect((await get("/api/tickets", "larkfield_visitor=guess")).status).toBe(401);
+  expect((await signIn("wrong")).status).toBe(401);
+
+  const response = await signIn(PASSWORD);
+  expect(response.status).toBe(303);
+  const cookie = response.headers.get("set-cookie")!;
+  expect(cookie).toMatch(/HttpOnly; Secure; SameSite=Lax/);
+  expect((await get("/api/tickets", cookie.split(";")[0])).status).toBe(200);
+
+  for (let i = 0; i < 29; i++) await signIn("wrong");
+  expect((await signIn(PASSWORD)).status).toBe(429);
+  expect((await get("/api/tickets", cookie.split(";")[0])).status).toBe(200);
+});
+
+test("stops real calls at the daily limit, and again allows them a day later", async () => {
+  let time = new Date("2026-12-26T12:00:00Z");
+  const mintToken = vi.fn(async () => "st_test");
+  const user = (await serve({ mintToken, transcript: async () => null, end: async () => {} }, { maxCallsPerDay: 1, now: () => time }))();
+  await user("/identify", { customerId: "jens" });
+  const { callId } = (await user("/calls", {})).body;
+  expect((await user(`/calls/${callId}/token`, {})).status).toBe(200);
+  expect(await user(`/calls/${callId}/token`, {})).toMatchObject({ status: 429, body: { code: "daily_limit" } });
+  expect(mintToken).toHaveBeenCalledTimes(1);
+  time = new Date("2026-12-27T12:00:01Z");
+  expect((await user(`/calls/${callId}/token`, {})).status).toBe(200);
+});
+
+test("ends a call that outlives its limit", async () => {
+  const end = vi.fn(async () => {});
+  const user = (await serve({ mintToken: async () => "st_test", transcript: async () => null, end }, { maxCallSeconds: -59.9 }))();
+  await user("/identify", { customerId: "jens" });
+  const { callId } = (await user("/calls", {})).body;
+  await user(`/calls/${callId}/started`, { conversationId: CONVERSATION });
+  await vi.waitFor(() => expect(end).toHaveBeenCalledWith(CONVERSATION));
 });

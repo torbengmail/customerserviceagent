@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import type { Db } from "./data.ts";
+import { createGate } from "./gate.ts";
 import { createIdentity } from "./identity.ts";
 import { NuanceError, type Nuance, type Turn } from "./nuance.ts";
 import { openingNotes, pageData, runTool, type ToolContext } from "./tools.ts";
@@ -13,6 +14,11 @@ export interface AppOptions {
   nuance?: Nuance;
   staticDir?: string;
   now?: () => Date;
+  /** Set on a hosted copy: visitors need it to see anything. */
+  password?: string;
+  maxCallSeconds?: number;
+  /** Real calls in any 24 hours. Counted in memory, so a restart starts over. */
+  maxCallsPerDay?: number;
 }
 
 class HttpError extends Error {
@@ -58,7 +64,22 @@ function readTurns(value: unknown): Turn[] {
     .map((turn) => ({ role: turn.role, content: turn.content.slice(0, 4000) }));
 }
 
-export function createApp({ db, nuance, staticDir, now = () => new Date() }: AppOptions) {
+export function createApp(options: AppOptions) {
+  const { db, nuance, staticDir, password, now = () => new Date(), maxCallSeconds = 900, maxCallsPerDay = 50 } = options;
+  const gate = password ? createGate(password) : null;
+  let recentCalls: number[] = [];
+
+  function countCall() {
+    recentCalls = recentCalls.filter((time) => now().getTime() - time < 86_400_000);
+    if (recentCalls.length >= maxCallsPerDay) throw new HttpError(429, "The demo has used its calls for today", "daily_limit");
+    recentCalls.push(now().getTime());
+  }
+
+  /** Ends the call if the page didn't: the page's own limit can be changed by whoever runs it. */
+  function endLater(conversationId: string) {
+    setTimeout(() => nuance?.end(conversationId).catch(console.error), (maxCallSeconds + 60) * 1000).unref();
+  }
+
   const identity = createIdentity(db);
 
   /** The signed-in customer's own call, or a 404 that doesn't say whose it is. */
@@ -98,7 +119,7 @@ export function createApp({ db, nuance, staticDir, now = () => new Date() }: App
     if (route === "GET /api/me") {
       const customerId = identity.customerOf(request);
       if (!customerId) throw new HttpError(401, "Choose a customer first");
-      return { mode: nuance ? "live" : "simulated", ...pageData({ db, customerId, callId: "", now: now() }) };
+      return { mode: nuance ? "live" : "simulated", shared: Boolean(gate), maxCallSeconds, ...pageData({ db, customerId, callId: "", now: now() }) };
     }
     if (route === "POST /api/calls") {
       const customerId = identity.customerOf(request);
@@ -117,7 +138,9 @@ export function createApp({ db, nuance, staticDir, now = () => new Date() }: App
       }
       if (action === "token") {
         if (!nuance) throw new HttpError(409, "The server has no Nuance key");
-        return { token: await nuance.mintToken(context.customerId) };
+        countCall();
+        // One id per session, so a policy pause stops one tester, not everyone playing the same customer.
+        return { token: await nuance.mintToken(identity.sessionOf(request)) };
       }
       if (action === "started") {
         // The page reports Nuance's id for the call. Each id counts once, so a
@@ -129,6 +152,7 @@ export function createApp({ db, nuance, staticDir, now = () => new Date() }: App
           .prepare("UPDATE OR IGNORE calls SET nuance_id = ? WHERE id = ? AND nuance_id IS NULL")
           .run(body.conversationId, callId);
         if (!changes) throw new HttpError(409, "This call or conversation is already registered");
+        endLater(body.conversationId);
         return { ok: true };
       }
       // Only a simulated call takes its transcript from the page.
@@ -140,8 +164,8 @@ export function createApp({ db, nuance, staticDir, now = () => new Date() }: App
       );
       return { ok: true };
     }
-    // The colleague's side. It has no sign-in of its own, which is fine only
-    // because the demo listens on this computer alone and holds made-up data.
+    // The colleague's side. It has no sign-in of its own: anyone who can open the
+    // demo can read it, which is fine only because the accounts are made up.
     if (route === "GET /api/tickets") {
       return db
         .prepare(
@@ -173,6 +197,12 @@ export function createApp({ db, nuance, staticDir, now = () => new Date() }: App
   return createServer(async (request, response) => {
     try {
       const path = new URL(request.url ?? "/", "http://localhost").pathname;
+      response.setHeader("X-Content-Type-Options", "nosniff");
+      response.setHeader("X-Frame-Options", "DENY");
+      response.setHeader("Referrer-Policy", "no-referrer");
+      response.setHeader("X-Robots-Tag", "noindex");
+      if (path === "/healthz") return void response.writeHead(200).end("ok");
+      if (gate && !(await gate(request, response, path))) return;
       if (!path.startsWith("/api/")) return await serveFile(response, path);
       const result = await api(request, response, path);
       response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(result));

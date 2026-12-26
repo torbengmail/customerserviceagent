@@ -28,7 +28,7 @@ const { createLiveSession, startProblem } = await import("../web/live.ts");
 
 const events = { onLive: vi.fn(), onCustomer: vi.fn(), onAgent: vi.fn(), onAgentDone: vi.fn(), onNotice: vi.fn(), onEnded: vi.fn() };
 const runTool = vi.fn(async () => ({ output: { ok: 1 }, reply: false }));
-const create = () => createLiveSession({ callId: "c1", notes: "Notes", events, runTool, video: null, audio: null });
+const create = () => createLiveSession({ callId: "c1", maxCallSeconds: 900, notes: "Notes", events, runTool, video: null, audio: null });
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useRealTimers();

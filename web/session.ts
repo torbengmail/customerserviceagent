@@ -15,6 +15,7 @@ export interface SessionEvents {
 }
 export interface SessionSetup {
   callId: string;
+  maxCallSeconds: number;
   notes: string;
   events: SessionEvents;
   runTool(name: string, args: Record<string, unknown>): Promise<ToolAnswer>;

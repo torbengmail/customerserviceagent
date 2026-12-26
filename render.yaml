@@ -1,0 +1,21 @@
+# Render reads this file when you create a Blueprint from the repository.
+services:
+  - type: web
+    name: telco-agent-demo
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run serve
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 22.24.0
+      - key: NUANCE_API_KEY
+        sync: false
+      - key: SITE_PASSWORD
+        sync: false
+      - key: MAX_CALL_MINUTES
+        value: "10"
+      - key: MAX_CALLS_PER_DAY
+        value: "20"

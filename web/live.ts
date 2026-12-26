@@ -12,7 +12,6 @@ import {
 import { api, RequestError } from "./api.ts";
 import { StartError, type Session, type SessionSetup } from "./session.ts";
 
-const MAX_CALL_SECONDS = 15 * 60;
 /** Nuance's advice: start again if the persona hasn't begun this long after connecting. */
 const START_TIMEOUT_MS = 30_000;
 
@@ -31,6 +30,7 @@ export function startProblem(error: unknown): string {
     if (["capacity_unavailable", "busy", "unavailable", "start_limit", "concurrency_limit"].includes(error.code ?? "")) {
       return "All agents are busy right now. Try again in a few minutes.";
     }
+    if (error.code === "daily_limit") return "This demo has used all its calls for today. Try again tomorrow.";
     return `The call couldn't start${error.code ? ` (${error.code})` : ""}. Try again, or check the server's log.`;
   }
   return "The call couldn't start. Try again.";
@@ -43,7 +43,7 @@ function endMessage(reason: string, message?: string): string {
   return "The call has ended.";
 }
 
-export function createLiveSession({ callId, notes, events, runTool, video, audio }: SessionSetup): Session {
+export function createLiveSession({ callId, notes, events, runTool, maxCallSeconds, video, audio }: SessionSetup): Session {
   let hearing = false;
   let inView = false;
   let greeted = false;
@@ -55,7 +55,7 @@ export function createLiveSession({ callId, notes, events, runTool, video, audio
   const conversation = createNuanceConversation({
     token: async () => (await api<{ token: string }>(`/calls/${callId}/token`, {})).token,
     visitorId: false,
-    maxSessionSeconds: MAX_CALL_SECONDS,
+    maxSessionSeconds: maxCallSeconds,
     mediaDevices: { cameraEnabled: false },
   });
 

@@ -127,6 +127,7 @@ function Call({ data, refresh }: { data: PageData; refresh: () => Promise<void> 
 
       const next = (live ? createLiveSession : createSimulatedSession)({
         callId,
+        maxCallSeconds: data.maxCallSeconds,
         notes,
         runTool,
         video: video.current,
@@ -222,7 +223,13 @@ function Call({ data, refresh }: { data: PageData; refresh: () => Promise<void> 
           )}
           <span role="status">{notice ?? (busy ? "Looking that up" : "")}</span>
         </div>
-        {!active && live && <p className="hint">You talk with an AI agent. Nuance Labs records and transcribes the call.</p>}
+        {!active && live && (
+          <p className="hint">
+            You talk with an AI agent. Nuance Labs records and transcribes the call, so use made-up details only. A call lasts up to{" "}
+            {Math.round(data.maxCallSeconds / 60)} minutes.
+            {data.shared && " If the agent hands over your call, other testers can read the transcript."}
+          </p>
+        )}
         {card && <Card kind={card} data={data} />}
       </div>
       <section className="talk">

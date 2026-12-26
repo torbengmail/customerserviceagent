@@ -9,7 +9,9 @@ export interface Turn {
   content: string;
 }
 export interface Nuance {
-  mintToken(customerId: string): Promise<string>;
+  /** `person` identifies the tester to Nuance, hashed. */
+  mintToken(person: string): Promise<string>;
+  end(conversationId: string): Promise<void>;
   /** The call's turns, or null while Nuance is still writing them. */
   transcript(conversationId: string): Promise<Turn[] | null>;
 }
@@ -24,7 +26,7 @@ export class NuanceError extends Error {
   }
 }
 
-export function tokenRequest(customerId: string) {
+export function tokenRequest(person: string) {
   return {
     personality: { persona_id: "mira", system_prompt: SYSTEM_PROMPT },
     interface_setup: {
@@ -33,7 +35,7 @@ export function tokenRequest(customerId: string) {
       // The agent doesn't need to see the customer, so the camera is never used or recorded.
       video: { input: { camera: false } },
     },
-    end_user_id: createHash("sha256").update(`larkfield:${customerId}`).digest("hex").slice(0, 32),
+    end_user_id: createHash("sha256").update(`larkfield:${person}`).digest("hex").slice(0, 32),
   };
 }
 
@@ -53,10 +55,13 @@ export function createNuance(apiKey: string, fetcher: typeof fetch = fetch): Nua
     return answer;
   }
   return {
-    async mintToken(customerId) {
-      const { token, warnings } = await call("/session-tokens", tokenRequest(customerId));
+    async mintToken(person) {
+      const { token, warnings } = await call("/session-tokens", tokenRequest(person));
       for (const warning of warnings ?? []) console.warn("Nuance warning:", warning);
       return token;
+    },
+    async end(conversationId) {
+      await call(`/conversation/${encodeURIComponent(conversationId)}/end`, {});
     },
     async transcript(conversationId) {
       const answer = await call(`/conversation/${encodeURIComponent(conversationId)}/transcript`);

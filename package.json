@@ -6,7 +6,9 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "vite build --logLevel warn && tsx --disable-warning=ExperimentalWarning server/index.ts",
+    "start": "npm run build && npm run serve",
+    "build": "vite build --logLevel warn",
+    "serve": "tsx --disable-warning=ExperimentalWarning server/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
